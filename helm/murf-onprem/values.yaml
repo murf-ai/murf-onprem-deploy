@@ -9,20 +9,29 @@ images:
   pullPolicy: IfNotPresent
   pullSecrets: []                 # names of docker-registry secrets for a private registry
 lls:
-  image: murf/lls:2026.12.14
+  image: murf/lls:2026.12.15
   replicas: 1
   nodeSelector: { murf.ai/lls: "true" }   # node with a TPM (exposed by the TPM device plugin)
   tpmResource: squat.ai/tpmrm             # resource name of the pinned generic-device-plugin; "" = software identity (online only)
   storage: 10Gi
   storageClass: ""
   hostnames: [murf-lls]
+  # Optional high availability: several license servers, each its own installation (own TPM or
+  # software identity, own activation code, own usage log), one per node. Workers fail over between
+  # them. Needs a deployment that allows that many license servers and bundle 2026.12.15 or later.
+  # Off by default: one license server, exactly as before.
+  # See https://murf.ai/api/docs/on-premise/operations#high-availability-optional
+  ha:
+    enabled: false
+    replicas: 2
+    trustSecret: murf-lls-trust           # the nodes' CA certificates: kubectl exec murf-lls-N -- lls ca
 content:
   pvc: murf-content                       # read-only PVC with the encrypted content bundle
 workers:
   # env: extra worker settings. Each worker gets whole GPUs (nvidia.com/gpu). With GPU time-slicing,
   # where Falcon and Finch can land on one GPU under 40 GB, set falcon env FALCON_SLOTS_PER_WORKER: "8".
-  falcon: { enabled: true, image: murf/falcon-worker:2026.12.14, replicas: 1, gpus: 1, env: {} }
-  finch:  { enabled: false, image: murf/finch-worker:2026.12.14, replicas: 1, gpus: 1, env: {},
+  falcon: { enabled: true, image: murf/falcon-worker:2026.12.15, replicas: 1, gpus: 1, env: {} }
+  finch:  { enabled: false, image: murf/finch-worker:2026.12.15, replicas: 1, gpus: 1, env: {},
             healthPath: /v1/transcription/onprem/status }   # the Finch image has no /ping
   certsSecret: murf-worker-certs          # from: kubectl exec murf-lls-0 -- lls worker-cert ...
 probes:

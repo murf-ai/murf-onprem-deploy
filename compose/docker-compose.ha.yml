@@ -1,0 +1,51 @@
+# Optional high availability (https://murf.ai/api/docs/on-premise/operations#high-availability-optional):
+# a second license server, lls-b, with its own identity,
+# activation code and usage log. Workers list both and fail over. murfctl ha enable writes this
+# file next to docker-compose.yml, adds it to COMPOSE_FILE in .env and fills lls-trust/.
+#
+# On one host this protects against the license server process or container failing, not the host.
+# For two hosts, run lls-b on the second host (its own murfctl install) and set on the worker hosts
+#   MURF_LLS_URLS=https://<host-a>:8443,https://<host-b>:8443
+# in .env, with both names in each server's LLS_HOSTNAMES and both CA files in each lls-trust/.
+services:
+  lls:
+    environment:
+      LLS_TRUST_DIR: /etc/murf-lls/trust
+    volumes:
+      - ./lls-trust:/etc/murf-lls/trust:ro
+
+  lls-b:
+    image: ${LLS_IMAGE:-murf/lls:latest}
+    restart: unless-stopped
+    command: ["serve"]
+    environment:
+      LLS_DATA: /var/lib/murf-lls
+      LLS_CONTENT: /opt/murf/content
+      LLS_LISTEN: ":8443"
+      LLS_MURF_URL: ${MURF_URL:-https://license.murf.ai}
+      LLS_HOSTNAMES: ${LLS_B_HOSTNAMES:-lls-b}
+      LLS_ENV: ${MURF_ENV:-prod}
+      LLS_TRUST_DIR: /etc/murf-lls/trust
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+    volumes:
+      - lls-b-data:/var/lib/murf-lls
+      - ${CONTENT_DIR:-/opt/murf/content}:/opt/murf/content:ro
+      - ./lls-trust:/etc/murf-lls/trust:ro
+    ports:
+      - "${LLS_B_PORT:-8444}:8443"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  falcon-worker:
+    environment:
+      MURF_LLS_URL: ${MURF_LLS_URLS:-https://lls:8443,https://lls-b:8443}
+    depends_on: [lls, lls-b]
+
+  finch-worker:
+    environment:
+      FINCH_LLS_URL: ${MURF_LLS_URLS:-https://lls:8443,https://lls-b:8443}
+    depends_on: [lls, lls-b]
+
+volumes:
+  lls-b-data: {}

@@ -747,7 +747,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(murf_falcon_requests_total{status=~\"server_error|unavailable\"}[5m])) / clamp_min(sum(rate(murf_falcon_requests_total[5m])), 1e-9)",
+          "expr": "(sum(rate(murf_falcon_requests_total{status=~\"server_error|unavailable\"}[5m])) or vector(0)) / clamp_min(sum(rate(murf_falcon_requests_total[5m])) or vector(0), 1e-9)",
           "legendFormat": "",
           "refId": "A"
         }
@@ -1467,7 +1467,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "expr": "sum(rate(murf_finch_requests_total{status=~\"server_error|unavailable\"}[5m])) / clamp_min(sum(rate(murf_finch_requests_total[5m])), 1e-9)",
+          "expr": "(sum(rate(murf_finch_requests_total{status=~\"server_error|unavailable\"}[5m])) or vector(0)) / clamp_min(sum(rate(murf_finch_requests_total[5m])) or vector(0), 1e-9)",
           "legendFormat": "",
           "refId": "A"
         }

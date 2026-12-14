@@ -26,8 +26,8 @@ spec:
           image: {{ include "murf.image" (list $ $w.image) }}
           imagePullPolicy: {{ $.Values.images.pullPolicy }}
           env:
-            - { name: MURF_LLS_URL, value: "https://murf-lls:8443" }
-            - { name: FINCH_LLS_URL, value: "https://murf-lls:8443" }   # the Finch image reads this name
+            - { name: MURF_LLS_URL, value: {{ include "murf.llsURLs" $ | quote }} }
+            - { name: FINCH_LLS_URL, value: {{ include "murf.llsURLs" $ | quote }} }   # the Finch image reads this name
             - { name: MURF_WORKER_CERTS, value: /etc/murf/worker }
             - { name: MURF_CONTENT, value: /opt/murf/content }
             {{- range $k, $v := $w.env }}

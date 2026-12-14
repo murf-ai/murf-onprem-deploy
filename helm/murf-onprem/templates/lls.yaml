@@ -1,3 +1,10 @@
+{{- $ha := .Values.lls.ha.enabled }}
+{{- if and (not $ha) (gt (int .Values.lls.replicas) 1) }}
+{{- fail "lls.replicas > 1 needs lls.ha.enabled: true (each license server is its own installation; see https://murf.ai/api/docs/on-premise/operations#high-availability-optional)" }}
+{{- end }}
+{{- if and $ha (lt (int .Values.lls.ha.replicas) 2) }}
+{{- fail "lls.ha.replicas must be at least 2" }}
+{{- end }}
 apiVersion: v1
 kind: Service
 metadata: { name: murf-lls }
@@ -8,13 +15,25 @@ spec:
     {{- if .Values.metrics.llsPort }}
     - { name: metrics, port: {{ .Values.metrics.llsPort }}, targetPort: metrics }
     {{- end }}
+{{- if $ha }}
+{{- range $i := until (int .Values.lls.ha.replicas) }}
+---
+# HA: one Service per license server; workers list them all and fail over.
+apiVersion: v1
+kind: Service
+metadata: { name: murf-lls-{{ $i }} }
+spec:
+  selector: { app: murf-lls, statefulset.kubernetes.io/pod-name: murf-lls-{{ $i }} }
+  ports: [{ name: lease, port: 8443, targetPort: 8443 }]
+{{- end }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata: { name: murf-lls }
 spec:
   serviceName: murf-lls
-  replicas: {{ .Values.lls.replicas }}
+  replicas: {{ if $ha }}{{ .Values.lls.ha.replicas }}{{ else }}{{ .Values.lls.replicas }}{{ end }}
   selector: { matchLabels: { app: murf-lls } }
   template:
     metadata:
@@ -24,6 +43,13 @@ spec:
       {{- end }}
     spec:
       nodeSelector: {{ toYaml .Values.lls.nodeSelector | nindent 8 }}
+      {{- if $ha }}
+      affinity:   # one license server per node, or a node failure takes out more than one
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: { matchLabels: { app: murf-lls } }
+              topologyKey: kubernetes.io/hostname
+      {{- end }}
       securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
       {{- with $.Values.images.pullSecrets }}
       imagePullSecrets:
@@ -43,7 +69,14 @@ spec:
             - { name: LLS_MURF_URL, value: {{ .Values.murf.url | quote }} }
             - { name: LLS_ENV, value: {{ .Values.murf.env | quote }} }
             - { name: LLS_METRICS_LISTEN, value: {{ if .Values.metrics.llsPort }}{{ printf ":%v" .Values.metrics.llsPort | quote }}{{ else }}"off"{{ end }} }
+            {{- if $ha }}
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - { name: LLS_HOSTNAMES, value: {{ printf "%s,$(POD_NAME)" (join "," .Values.lls.hostnames) | quote }} }
+            - { name: LLS_TRUST_DIR, value: /etc/murf-lls/trust }
+            {{- else }}
             - { name: LLS_HOSTNAMES, value: {{ join "," .Values.lls.hostnames | quote }} }
+            {{- end }}
             {{- if not .Values.lls.tpmResource }}
             - { name: LLS_IDENTITY, value: software }
             {{- end }}
@@ -62,9 +95,16 @@ spec:
           volumeMounts:
             - { name: data, mountPath: /var/lib/murf-lls }
             - { name: content, mountPath: /opt/murf/content, readOnly: true }
+            {{- if $ha }}
+            - { name: trust, mountPath: /etc/murf-lls/trust, readOnly: true }
+            {{- end }}
       volumes:
         - name: content
           persistentVolumeClaim: { claimName: {{ .Values.content.pvc }}, readOnly: true }
+        {{- if $ha }}
+        - name: trust   # optional: the servers start before it exists and pick it up when created
+          secret: { secretName: {{ .Values.lls.ha.trustSecret }}, optional: true }
+        {{- end }}
   volumeClaimTemplates:
     - metadata: { name: data }
       spec:

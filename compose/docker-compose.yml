@@ -70,7 +70,7 @@ services:
     profiles: ["falcon"]
     restart: unless-stopped
     environment:
-      MURF_LLS_URL: https://lls:8443
+      MURF_LLS_URL: ${MURF_LLS_URLS:-https://lls:8443}   # high availability: several, comma-separated (docker-compose.ha.yml)
       MURF_WORKER_CERTS: /etc/murf/worker
       MURF_CONTENT: /opt/murf/content
       # Concurrent requests per GPU; 0 = sized from GPU memory as if Falcon had the GPU to itself.
@@ -101,7 +101,7 @@ services:
     profiles: ["finch"]
     restart: unless-stopped
     environment:
-      FINCH_LLS_URL: https://lls:8443
+      FINCH_LLS_URL: ${MURF_LLS_URLS:-https://lls:8443}
       MURF_HEALTH_PATH: /v1/transcription/onprem/status   # the Finch image has no /ping
       MURF_WORKER_CERTS: /etc/murf/worker
       MURF_CONTENT: /opt/murf/content

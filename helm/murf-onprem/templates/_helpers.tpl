@@ -8,3 +8,16 @@
 {{ $img }}
 {{- end -}}
 {{- end -}}
+
+{{/* murf.llsURLs: the worker endpoint(s) of the license server(s), comma-separated with HA. */}}
+{{- define "murf.llsURLs" -}}
+{{- if .Values.lls.ha.enabled -}}
+{{- $u := list -}}
+{{- range $i := until (int .Values.lls.ha.replicas) -}}
+{{- $u = append $u (printf "https://murf-lls-%d:8443" $i) -}}
+{{- end -}}
+{{ join "," $u }}
+{{- else -}}
+https://murf-lls:8443
+{{- end -}}
+{{- end -}}
