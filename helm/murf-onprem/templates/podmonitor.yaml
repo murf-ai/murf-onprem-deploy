@@ -1,0 +1,23 @@
+{{- if .Values.metrics.podMonitor.enabled }}
+# Scrapes /metrics on the license server and the workers (needs the Prometheus Operator CRDs).
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: murf-onprem
+  {{- with .Values.metrics.podMonitor.labels }}
+  labels: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  selector:
+    matchExpressions:
+      - { key: murf.ai/component, operator: In, values: [lls, falcon-worker, finch-worker] }
+  podMetricsEndpoints:
+    {{- if .Values.metrics.llsPort }}
+    - port: metrics
+      path: /metrics
+      interval: {{ .Values.metrics.podMonitor.interval }}
+    {{- end }}
+    - port: http
+      path: /metrics
+      interval: {{ .Values.metrics.podMonitor.interval }}
+{{- end }}

@@ -1,0 +1,75 @@
+apiVersion: v1
+kind: Service
+metadata: { name: murf-lls }
+spec:
+  selector: { app: murf-lls }
+  ports:
+    - { name: lease, port: 8443, targetPort: 8443 }
+    {{- if .Values.metrics.llsPort }}
+    - { name: metrics, port: {{ .Values.metrics.llsPort }}, targetPort: metrics }
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: murf-lls }
+spec:
+  serviceName: murf-lls
+  replicas: {{ .Values.lls.replicas }}
+  selector: { matchLabels: { app: murf-lls } }
+  template:
+    metadata:
+      labels: { app: murf-lls, murf.ai/component: lls }
+      {{- if and .Values.metrics.annotations .Values.metrics.llsPort }}
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: {{ .Values.metrics.llsPort | quote }}, prometheus.io/path: /metrics }
+      {{- end }}
+    spec:
+      nodeSelector: {{ toYaml .Values.lls.nodeSelector | nindent 8 }}
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      {{- with $.Values.images.pullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: lls
+          image: {{ include "murf.image" (list $ .Values.lls.image) }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          args: ["serve"]
+          env:
+            - { name: LLS_DATA, value: /var/lib/murf-lls }
+            - { name: LLS_CONTENT, value: /opt/murf/content }
+            - { name: LLS_LISTEN, value: ":8443" }
+            - { name: LLS_MURF_URL, value: {{ .Values.murf.url | quote }} }
+            - { name: LLS_ENV, value: {{ .Values.murf.env | quote }} }
+            - { name: LLS_METRICS_LISTEN, value: {{ if .Values.metrics.llsPort }}{{ printf ":%v" .Values.metrics.llsPort | quote }}{{ else }}"off"{{ end }} }
+            - { name: LLS_HOSTNAMES, value: {{ join "," .Values.lls.hostnames | quote }} }
+            {{- if not .Values.lls.tpmResource }}
+            - { name: LLS_IDENTITY, value: software }
+            {{- end }}
+            {{- if .Values.proxy }}
+            - { name: HTTPS_PROXY, value: {{ .Values.proxy | quote }} }
+            {{- end }}
+          ports:
+            - { containerPort: 8443, name: lease }
+            {{- if .Values.metrics.llsPort }}
+            - { containerPort: {{ .Values.metrics.llsPort }}, name: metrics }
+            {{- end }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          {{- if .Values.lls.tpmResource }}
+          resources: { limits: { {{ .Values.lls.tpmResource }}: 1 } }
+          {{- end }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/murf-lls }
+            - { name: content, mountPath: /opt/murf/content, readOnly: true }
+      volumes:
+        - name: content
+          persistentVolumeClaim: { claimName: {{ .Values.content.pvc }}, readOnly: true }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if .Values.lls.storageClass }}
+        storageClassName: {{ .Values.lls.storageClass }}
+        {{- end }}
+        resources: { requests: { storage: {{ .Values.lls.storage }} } }

@@ -1,0 +1,101 @@
+# Example Prometheus alert rules for Murf On-Prem. Load with rule_files: in prometheus.yml (or wrap
+# in a PrometheusRule for the Prometheus Operator). Job names follow prometheus.yml in this
+# directory (murf-lls, murf-falcon, murf-finch); adjust the up{} selector to your scrape config.
+groups:
+  - name: murf-onprem
+    rules:
+      - alert: MurfTargetDown
+        expr: up{job=~"murf-.*"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.instance }} is not answering /metrics"
+          description: "The license server or a worker is down or unreachable for 5 minutes."
+
+      - alert: MurfWorkerNotReady
+        expr: murf_falcon_ready == 0 or murf_finch_ready == 0
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.instance }} is not ready"
+          description: "The worker is up but has not accepted requests for 10 minutes (no lease, license locked, or models still loading)."
+
+      - alert: MurfLicenseLocked
+        expr: max(murf_lls_license_state{state=~"locked|invalid"}) == 1
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Murf license is {{ $labels.state }}: workers refuse requests"
+          description: "Run `murfctl status` for the reason. Offline: export a usage report and import the renewed license."
+
+      - alert: MurfLicenseGrace
+        expr: max(murf_lls_license_state{state="grace"}) == 1
+        labels: { severity: warning }
+        annotations:
+          summary: "Murf usage report is overdue (grace period)"
+          description: "Service continues until {{ with query \"max(murf_lls_lock_timestamp_seconds)\" }}{{ . | first | value | humanizeTimestamp }}{{ end }}. Export and send a usage report (murfctl report)."
+
+      - alert: MurfUsageReportDueSoon
+        expr: >-
+          (max(murf_lls_report_due_timestamp_seconds) - time()) < 7 * 86400
+          and max(murf_lls_report_due_timestamp_seconds) > 0
+          and on() max(murf_lls_license_mode{mode="online"}) == 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Murf usage report due in {{ $value | humanizeDuration }}"
+          description: "Export a usage report and send it to Murf before the due date."
+
+      - alert: MurfLicenseTermEndsSoon
+        expr: >-
+          (max(murf_lls_license_expiry_timestamp_seconds) - time()) < 14 * 86400
+          and max(murf_lls_license_expiry_timestamp_seconds) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "Murf license term ends in {{ $value | humanizeDuration }}"
+          description: "Online installations pick up the next term automatically; offline ones import it. Contact Murf if no next term is staged."
+
+      - alert: MurfCheckinFailing
+        expr: >-
+          time() - max(murf_lls_last_checkin_timestamp_seconds) > 2 * 3600
+          and max(murf_lls_last_checkin_timestamp_seconds) > 0
+          and on() max(murf_lls_license_mode{mode="offline"}) == 0
+        labels: { severity: warning }
+        annotations:
+          summary: "No successful check-in with Murf for {{ $value | humanizeDuration }}"
+          description: "Check outbound HTTPS to license.murf.ai (proxy, firewall). An online license locks after its offline allowance."
+
+      - alert: MurfHighErrorRate
+        expr: >-
+          (sum by (job) (rate(murf_falcon_requests_total{status=~"server_error|unavailable"}[5m]))
+            / sum by (job) (rate(murf_falcon_requests_total[5m])) > 0.05)
+          or
+          (sum by (job) (rate(murf_finch_requests_total{status=~"server_error|unavailable"}[5m]))
+            / sum by (job) (rate(murf_finch_requests_total[5m])) > 0.05)
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.job }}: {{ $value | humanizePercentage }} of requests fail"
+          description: "Server errors or capacity/licensing refusals (503/429) above 5% for 10 minutes."
+
+      - alert: MurfFalconSlowFirstAudio
+        expr: histogram_quantile(0.95, sum by (le) (rate(murf_falcon_time_to_first_audio_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Falcon p95 time to first audio is {{ $value | humanizeDuration }}"
+          description: "Usually the workers are at capacity: compare murf_falcon_slots_busy with murf_falcon_slots, add GPUs."
+
+      - alert: MurfFalconAtCapacity
+        expr: sum(murf_falcon_slots_busy) / sum(murf_falcon_slots) > 0.9
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Falcon slots {{ $value | humanizePercentage }} busy for 15 minutes"
+
+      - alert: MurfFinchSlowTranscription
+        expr: histogram_quantile(0.95, sum by (le) (rate(murf_finch_realtime_factor_bucket{endpoint="upload"}[10m]))) > 0.5
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Finch p95 real-time factor is {{ $value }}"
+          description: "Uploads take more than half their audio length to transcribe."

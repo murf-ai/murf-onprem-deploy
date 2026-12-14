@@ -1,0 +1,125 @@
+# Murf On-Prem, single host or license server host. murfctl install writes this file and .env to
+# /opt/murf (or -dir <path>).
+#   murfctl install   (or: docker compose --env-file .env up -d)
+# Images: murfctl install and murfctl load set LLS_IMAGE / FALCON_IMAGE / FINCH_IMAGE in .env to the
+# bundle's version tag (murf/<name>:<version>); the :latest defaults below are for older .env files.
+
+# Metrics: Prometheus GET /metrics on the Falcon (8080) and Finch (8081) ports and on the license
+# server's metrics port 9464 (no API key). monitoring/ has a ready Prometheus + Grafana.
+
+# Worker health: GET $MURF_HEALTH_PATH (Falcon /ping, Finch /v1/transcription/onprem/status) on the
+# container's port 8080 is 200 once the models are loaded and a GPU process is serving. A worker that
+# is not ready for WORKER_RESTART_AFTER seconds (default 600, from the first failed check) stops
+# itself: SIGTERM to the container init (PID 1), and a minute later SIGKILL to the server processes if they are
+# still there. restart: unless-stopped then starts a fresh container, so a dead GPU process cannot
+# leave a "running" worker answering 503 for ever. Uses only bash builtins.
+x-worker-healthcheck: &worker-healthcheck
+  test:
+    - CMD
+    - bash
+    - -c
+    - |
+      s=/tmp/.murf-unready; now=$$(date +%s)
+      code=$$( (exec 3<>/dev/tcp/127.0.0.1/8080 && printf "GET $${MURF_HEALTH_PATH:-/ping} HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && read -t 5 -r _ c _ <&3 && echo "$$c") 2>/dev/null )
+      if [ "$$code" = 200 ]; then rm -f $$s $$s.term; exit 0; fi
+      [ -f $$s ] || echo $$now > $$s
+      age=$$(( now - $$(cat $$s) ))
+      echo "/ping answered '$${code:-nothing}'; not ready for $${age}s"
+      if [ $$age -ge ${WORKER_RESTART_AFTER:-600} ]; then
+        if [ ! -f $$s.term ]; then echo $$now > $$s.term; echo "stopping the worker so Docker restarts it"; kill -TERM 1
+        elif [ $$(( now - $$(cat $$s.term) )) -ge 60 ]; then echo "still running after SIGTERM: SIGKILL"; kill -KILL -1
+        fi
+      fi
+      exit 1
+  interval: 30s
+  timeout: 10s
+  start_period: 5m
+  retries: 3
+
+services:
+  lls:
+    image: ${LLS_IMAGE:-murf/lls:latest}
+    restart: unless-stopped
+    command: ["serve"]
+    environment:
+      LLS_DATA: /var/lib/murf-lls
+      LLS_CONTENT: /opt/murf/content
+      LLS_LISTEN: ":8443"
+      LLS_METRICS_LISTEN: ":9464"       # Prometheus GET /metrics (plain HTTP; aggregates only)
+      LLS_MURF_URL: ${MURF_URL:-https://license.murf.ai}
+      LLS_HOSTNAMES: ${LLS_HOSTNAMES:-lls}
+      LLS_ENV: ${MURF_ENV:-prod}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+    # TPM: murfctl install adds the device in docker-compose.override.yml when the host has one
+    # (without it the server uses a software identity: online mode only).
+    volumes:
+      - lls-data:/var/lib/murf-lls
+      - ${CONTENT_DIR:-/opt/murf/content}:/opt/murf/content:ro
+    ports:
+      - "${LLS_PORT:-8443}:8443"
+      # Metrics for Prometheus; LLS_METRICS_BIND=127.0.0.1 keeps them on this host.
+      - "${LLS_METRICS_BIND:-0.0.0.0}:${LLS_METRICS_PORT:-9464}:9464"
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+
+  # Workers run as uid 10001; worker-certs/ (murfctl workers) is owned by it. Both images take
+  # their models only from the encrypted bundle (no plaintext on disk).
+  falcon-worker:
+    image: ${FALCON_IMAGE:-murf/falcon-worker:latest}
+    profiles: ["falcon"]
+    restart: unless-stopped
+    environment:
+      MURF_LLS_URL: https://lls:8443
+      MURF_WORKER_CERTS: /etc/murf/worker
+      MURF_CONTENT: /opt/murf/content
+      # Concurrent requests per GPU; 0 = sized from GPU memory as if Falcon had the GPU to itself.
+      # murfctl workers lowers it when Finch shares a GPU under 40 GB.
+      FALCON_SLOTS_PER_WORKER: ${FALCON_SLOTS_PER_WORKER:-0}
+    volumes:
+      - ${WORKER_CERTS:-./worker-certs}:/etc/murf/worker:ro
+      - ${CONTENT_DIR:-/opt/murf/content}:/opt/murf/content:ro
+    ports:
+      - "${FALCON_PORT:-8080}:8080"
+    read_only: true
+    tmpfs: ["/tmp:exec,size=8g"]      # GPU kernels are compiled and loaded from /tmp
+    ulimits: { memlock: -1 }          # the worker locks memory (required)
+    shm_size: 2g
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        reservations:
+          # FALCON_GPUS / FINCH_GPUS: "all" (default) or GPU indexes such as "0" or "0,1" (murfctl
+          # workers splits the GPUs between Falcon and Finch on a host with two or more).
+          devices: [{ driver: nvidia, device_ids: ["${FALCON_GPUS:-all}"], capabilities: [gpu] }]
+    healthcheck: *worker-healthcheck
+    depends_on: [lls]
+
+  # One Finch edition per bundle (global or indic); murf/finch-worker:latest is the bundle's edition.
+  finch-worker:
+    image: ${FINCH_IMAGE:-murf/finch-worker:latest}
+    profiles: ["finch"]
+    restart: unless-stopped
+    environment:
+      FINCH_LLS_URL: https://lls:8443
+      MURF_HEALTH_PATH: /v1/transcription/onprem/status   # the Finch image has no /ping
+      MURF_WORKER_CERTS: /etc/murf/worker
+      MURF_CONTENT: /opt/murf/content
+    volumes:
+      - ${WORKER_CERTS:-./worker-certs}:/etc/murf/worker:ro
+      - ${CONTENT_DIR:-/opt/murf/content}:/opt/murf/content:ro
+    ports:
+      - "${FINCH_PORT:-8081}:8080"
+    tmpfs: ["/tmp:exec,size=4g"]
+    ulimits: { memlock: -1 }
+    shm_size: 2g
+    security_opt: ["no-new-privileges:true"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, device_ids: ["${FINCH_GPUS:-all}"], capabilities: [gpu] }]
+    healthcheck: *worker-healthcheck
+    depends_on: [lls]
+
+volumes:
+  lls-data: {}

@@ -1,0 +1,40 @@
+murf:
+  env: prod                       # Murf keys this release trusts
+  url: https://license.murf.ai    # license endpoint (online and auto modes)
+# Images: where the cluster pulls them from. murfctl mirror -registry <registry> pushes the bundle's
+# images there (registry: <registry>), or murfctl load -runtime containerd imports them on every GPU
+# node (registry: "", pullPolicy: Never). The bundle sets the tags to its own version.
+images:
+  registry: ""                    # e.g. registry.example.com/murf ("" = images as loaded: murf/<name>)
+  pullPolicy: IfNotPresent
+  pullSecrets: []                 # names of docker-registry secrets for a private registry
+lls:
+  image: murf/lls:2026.12.14
+  replicas: 1
+  nodeSelector: { murf.ai/lls: "true" }   # node with a TPM (exposed by the TPM device plugin)
+  tpmResource: squat.ai/tpmrm             # resource name of the pinned generic-device-plugin; "" = software identity (online only)
+  storage: 10Gi
+  storageClass: ""
+  hostnames: [murf-lls]
+content:
+  pvc: murf-content                       # read-only PVC with the encrypted content bundle
+workers:
+  # env: extra worker settings. Each worker gets whole GPUs (nvidia.com/gpu). With GPU time-slicing,
+  # where Falcon and Finch can land on one GPU under 40 GB, set falcon env FALCON_SLOTS_PER_WORKER: "8".
+  falcon: { enabled: true, image: murf/falcon-worker:2026.12.14, replicas: 1, gpus: 1, env: {} }
+  finch:  { enabled: false, image: murf/finch-worker:2026.12.14, replicas: 1, gpus: 1, env: {},
+            healthPath: /v1/transcription/onprem/status }   # the Finch image has no /ping
+  certsSecret: murf-worker-certs          # from: kubectl exec murf-lls-0 -- lls worker-cert ...
+probes:
+  startupSeconds: 900                     # time a worker may take to load its models
+  restartAfterSeconds: 600                # a started worker not ready this long is restarted
+proxy: ""
+# Prometheus metrics: GET /metrics on each worker's port 8080 and on the license server's metrics
+# port (plain HTTP, no API key; aggregate counters only).
+metrics:
+  llsPort: 9464                           # license server metrics listener (0 = off)
+  annotations: true                       # prometheus.io/scrape|port|path pod annotations
+  podMonitor:                             # Prometheus Operator (monitoring.coreos.com/v1 PodMonitor)
+    enabled: false
+    interval: 30s
+    labels: {}                            # e.g. release: kube-prometheus-stack (your Prometheus' selector)

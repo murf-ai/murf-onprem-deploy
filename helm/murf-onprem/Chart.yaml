@@ -1,0 +1,8 @@
+apiVersion: v2
+name: murf-onprem
+description: Murf Falcon (TTS) and Finch (STT) on-prem with the Local License Server
+type: application
+home: https://murf.ai/api/docs/on-premise/kubernetes
+sources: [https://github.com/murf-ai/murf-onprem-deploy]
+version: 2026.12.14
+appVersion: "2026.12.14"

@@ -1,0 +1,66 @@
+{{- range $name, $w := .Values.workers }}
+{{- if and (kindIs "map" $w) $w.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: murf-{{ $name }}-worker }
+spec:
+  replicas: {{ $w.replicas }}
+  selector: { matchLabels: { app: murf-{{ $name }}-worker } }
+  template:
+    metadata:
+      labels: { app: murf-{{ $name }}-worker, murf.ai/component: {{ $name }}-worker }
+      {{- if $.Values.metrics.annotations }}
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "8080", prometheus.io/path: /metrics }
+      {{- end }}
+    spec:
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      {{- with $.Values.images.pullSecrets }}
+      imagePullSecrets:
+        {{- range . }}
+        - name: {{ . }}
+        {{- end }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "murf.image" (list $ $w.image) }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          env:
+            - { name: MURF_LLS_URL, value: "https://murf-lls:8443" }
+            - { name: FINCH_LLS_URL, value: "https://murf-lls:8443" }   # the Finch image reads this name
+            - { name: MURF_WORKER_CERTS, value: /etc/murf/worker }
+            - { name: MURF_CONTENT, value: /opt/murf/content }
+            {{- range $k, $v := $w.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          resources: { limits: { nvidia.com/gpu: {{ $w.gpus }} } }
+          ports: [{ containerPort: 8080, name: http }]
+          # healthPath (/ping; Finch /v1/transcription/onprem/status) is 200 once the models are loaded
+          # and a GPU process serves. Startup may take up to
+          # probes.startupSeconds; after that the pod leaves the Service while not ready, and the
+          # kubelet restarts a worker that stays not ready for probes.restartAfterSeconds.
+          startupProbe:
+            httpGet: { path: {{ $w.healthPath | default "/ping" }}, port: http }
+            periodSeconds: 10
+            failureThreshold: {{ div $.Values.probes.startupSeconds 10 }}
+          readinessProbe:
+            httpGet: { path: {{ $w.healthPath | default "/ping" }}, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: {{ $w.healthPath | default "/ping" }}, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: {{ div $.Values.probes.restartAfterSeconds 30 }}
+          volumeMounts:
+            - { name: certs, mountPath: /etc/murf/worker, readOnly: true }
+            - { name: content, mountPath: /opt/murf/content, readOnly: true }
+      volumes:
+        - name: certs
+          secret: { secretName: {{ $.Values.workers.certsSecret }} }
+        - name: content
+          persistentVolumeClaim: { claimName: {{ $.Values.content.pvc }}, readOnly: true }
+{{- end }}
+{{- end }}
