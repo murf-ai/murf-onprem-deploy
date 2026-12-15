@@ -1,11 +1,5 @@
 # Agent guidance
 
-<!-- CODEGRAPH_START -->
-## CodeGraph
-
-If `.codegraph/` exists at the repository root, use CodeGraph before grep, find, or reading files to locate or understand code. Prefer the `codegraph_explore` MCP tool when available; otherwise run `codegraph explore "<symbols or question>"`. If the directory is absent, skip CodeGraph.
-<!-- CODEGRAPH_END -->
-
 ## Repository context
 
 This repository contains the deployment files for Murf On-Prem, not `murfctl`, container images, model content, or a license. A Murf-approved deployment and matching signed bundle are needed to actually install it. Match the repository tag and Helm chart version to the bundle; inspect the checked-out files rather than assuming current docs describe an older release. Sources: [overview](https://murf.ai/api/docs/on-premise/overview), [access](https://murf.ai/api/docs/on-premise/access).
