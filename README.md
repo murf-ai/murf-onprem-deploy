@@ -33,9 +33,9 @@ These are the same files that ship inside every Murf On-Prem bundle. They are pu
 Images are not pulled from a public registry. `murfctl load` imports them from the bundle with local names and the bundle version as the tag:
 
 ```text
-murf/lls:2026.12.15
-murf/falcon-worker:2026.12.15
-murf/finch-worker:2026.12.15
+murf/lls:2026.12.16
+murf/falcon-worker:2026.12.16
+murf/finch-worker:2026.12.16
 ```
 
 - **Docker Compose:** `murfctl install` and `murfctl load` set `LLS_IMAGE`, `FALCON_IMAGE` and `FINCH_IMAGE` in `/opt/murf/.env` to these names.
@@ -56,7 +56,7 @@ sha256sum -c SHA256SUMS
 
 # Images in your registry, after ./bin/murfctl mirror (it pushes each image with its signature)
 cosign verify --key cosign.pub --insecure-ignore-tlog=true \
-  registry.example.com/murf/falcon-worker:2026.12.15
+  registry.example.com/murf/falcon-worker:2026.12.16
 ```
 
 ## High availability
@@ -69,7 +69,7 @@ Optional: run a second license server so workers keep serving when one fails. Do
 helm repo add murf https://murf-ai.github.io/murf-onprem-deploy
 helm repo update
 helm search repo murf
-helm install murf murf/murf-onprem --version 2026.12.15 \
+helm install murf murf/murf-onprem --version 2026.12.16 \
   --set images.registry=registry.example.com/murf \
   --set workers.falcon.enabled=true \
   --set workers.finch.enabled=true
@@ -79,10 +79,10 @@ Use the chart version that matches your bundle. See [Install on Kubernetes](http
 
 ## Versioning
 
-Tags match bundle versions (`2026.12.15` is the files in bundle 2026.12.15). The chart's `version` and `appVersion` are the bundle version too. Check out the tag of the bundle you run:
+Tags match bundle versions (`2026.12.16` is the files in bundle 2026.12.16). The chart's `version` and `appVersion` are the bundle version too. Check out the tag of the bundle you run:
 
 ```bash
-git clone --branch 2026.12.15 https://github.com/murf-ai/murf-onprem-deploy.git
+git clone --branch 2026.12.16 https://github.com/murf-ai/murf-onprem-deploy.git
 ```
 
 Versions: [CHANGELOG.md](CHANGELOG.md).

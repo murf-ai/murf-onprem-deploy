@@ -4,5 +4,5 @@ description: Murf Falcon (TTS) and Finch (STT) on-prem with the Local License Se
 type: application
 home: https://murf.ai/api/docs/on-premise/kubernetes
 sources: [https://github.com/murf-ai/murf-onprem-deploy]
-version: 2026.12.15
-appVersion: "2026.12.15"
+version: 2026.12.16
+appVersion: "2026.12.16"

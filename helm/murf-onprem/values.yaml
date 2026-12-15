@@ -9,7 +9,7 @@ images:
   pullPolicy: IfNotPresent
   pullSecrets: []                 # names of docker-registry secrets for a private registry
 lls:
-  image: murf/lls:2026.12.15
+  image: murf/lls:2026.12.16
   replicas: 1
   nodeSelector: { murf.ai/lls: "true" }   # node with a TPM (exposed by the TPM device plugin)
   tpmResource: squat.ai/tpmrm             # resource name of the pinned generic-device-plugin; "" = software identity (online only)
@@ -30,8 +30,8 @@ content:
 workers:
   # env: extra worker settings. Each worker gets whole GPUs (nvidia.com/gpu). With GPU time-slicing,
   # where Falcon and Finch can land on one GPU under 40 GB, set falcon env FALCON_SLOTS_PER_WORKER: "8".
-  falcon: { enabled: true, image: murf/falcon-worker:2026.12.15, replicas: 1, gpus: 1, env: {} }
-  finch:  { enabled: false, image: murf/finch-worker:2026.12.15, replicas: 1, gpus: 1, env: {},
+  falcon: { enabled: true, image: murf/falcon-worker:2026.12.16, replicas: 1, gpus: 1, env: {} }
+  finch:  { enabled: false, image: murf/finch-worker:2026.12.16, replicas: 1, gpus: 1, env: {},
             healthPath: /v1/transcription/onprem/status }   # the Finch image has no /ping
   certsSecret: murf-worker-certs          # from: kubectl exec murf-lls-0 -- lls worker-cert ...
 probes:
