@@ -1,0 +1,17 @@
+---
+name: murf-compose-deploy
+description: Plan, configure, install or validate Murf On-Prem on a Docker Compose GPU host using a matching Murf bundle.
+---
+
+# Murf On-Prem with Docker Compose
+
+Use the [install guide](https://murf.ai/api/docs/on-premise/install), [requirements](https://murf.ai/api/docs/on-premise/requirements) and the bundle's instructions as the source for the selected release. The repository's `compose/docker-compose.yml` is a reviewable copy; `murfctl install` creates the runtime project. A checkout alone cannot deploy the software.
+
+1. Identify the target host, licensed products and Finch edition, connection mode, bundle version, deployment ID and whether an unused activation code is available. Obtain bundle and access through the Murf deployment dashboard; do not invent credentials. Confirm host OS, disk, NVIDIA GPU/driver, rootful Docker, Compose v2 and NVIDIA Container Toolkit. Offline licensing also needs a TPM 2.0/vTPM. `sudo ./bin/murfctl doctor` is the documented preflight; resolve failures. Check the current requirements for sizing and supported versions.
+2. In the bundle directory, run `./bin/murfctl verify .` before loading content. On releases supporting image signatures, verify with `./bin/murfctl verify -cosign-key <independently-trusted-cosign.pub> .`; see [security](https://murf.ai/api/docs/on-premise/security#verify-image-signatures). Stop if verification fails. For air-gapped sites transfer the verified bundle through the site's approved process.
+3. Follow the guide: `sudo ./bin/murfctl load .`, copy encrypted `content/` into the configured content directory (default `/opt/murf/content`), then `sudo ./bin/murfctl install`. Use a matching release's instructions if the runtime directory differs. Load only the products licensed and included in the bundle.
+4. Activate before starting workers. Online/Auto use `murfctl activate` with the deployment ID and one-time code. Offline uses `activate ... -request <file>`, dashboard exchange on a connected machine, then `murfctl import <license-file>`. Treat activation and license material as secrets, and never put real codes in repository files or logs. Consult the guide for exact arguments and secure execution on the target.
+5. Run `sudo ./bin/murfctl workers -products <falcon,finch>` for the chosen products. It generates worker certificates and a default API key and plans GPU allocation. On a shared GPU under 40 GB it sets Falcon to 8 slots; verify actual allocation and resource contention. Store application keys securely and follow the operations skill for rotation.
+6. Check `murfctl status`, container health, and enabled worker readiness: Falcon `GET /ping` on host port 8080; Finch `GET /v1/transcription/onprem/status` on host port 8081, including `ready: true`. Model startup can take minutes. Make an authenticated test request only when a target and test data are available; use the correct Finch model ID. The APIs are HTTP: secure the network and terminate TLS upstream, preserving WebSocket and streaming support.
+
+For local configuration review use `docker compose -f compose/docker-compose.yml config` when Docker Compose is available; this cannot validate a bundle, GPU, license or live inference. Changes to the running installation require the user's requested scope and an identified target. For HA, upgrades, usage reporting and diagnostics, use `murf-onprem-operations`.

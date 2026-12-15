@@ -1,0 +1,17 @@
+---
+name: murf-kubernetes-deploy
+description: Plan, configure, install or validate Murf On-Prem on Kubernetes with the bundle-matched Helm chart.
+---
+
+# Murf On-Prem on Kubernetes
+
+Read the [Kubernetes guide](https://murf.ai/api/docs/on-premise/kubernetes), [requirements](https://murf.ai/api/docs/on-premise/requirements), and the selected chart's `values.yaml` and templates. A matching bundle supplies the images, encrypted models and `murfctl`; the chart alone is insufficient.
+
+1. Establish the cluster/namespace, bundle and chart version, enabled products and Finch edition, GPU allocation, license mode, storage and exposure. Verify the signed bundle, including cosign image signatures where supported, using an independently trusted key before loading or mirroring; stop on failure. GPU nodes need the NVIDIA device plugin. Offline license-server nodes need a TPM/vTPM exposed through a device plugin. The chart defaults to a `murf.ai/lls: "true"` node selector and a `squat.ai/tpmrm` resource; adapt them to actual nodes and license mode.
+2. Make bundle images available on every relevant node: mirror with `murfctl mirror -registry <registry> .` and configure `images.registry`/`images.pullSecrets`, or load into containerd on every GPU and license-server node and set `images.pullPolicy=Never`. Check image tags and registry names in rendered output. Place bundle `content/` on the read-only volume named by `content.pvc`, accessible to both license server and workers. Check volume access modes against actual scheduling and replica topology.
+3. Set enabled products, replicas, GPUs, storage, node selectors and proxy as required. The chart defaults to Falcon enabled and Finch disabled. Workers request whole `nvidia.com/gpu` devices; for configured GPU time-slicing with both products sharing a GPU under 40 GB, the guide specifies `workers.falcon.env.FALCON_SLOTS_PER_WORKER: "8"`. Preserve license-server PVCs and keep state backed up.
+4. Render and inspect with `helm lint helm/murf-onprem` and `helm template <release> helm/murf-onprem -f <values-file>` when Helm is available. Confirm images, node placement, PVCs, probes, GPU requests and secrets. Rendering does not verify actual node resources or a running deployment. Install/upgrade only against the intended cluster and namespace within the requested scope.
+5. Activate the license server using the deployment's provisioned mode. The guide uses `kubectl exec murf-lls-0 -- lls activate ...` for online activation; offline requires request/file exchange and import. Issue worker certificates, create the Secret named by `workers.certsSecret`, and create application API keys as documented. Protect activation codes, certificate material and keys; workers cannot start without the Secret. Keep all Kubernetes commands in the intended namespace.
+6. The chart does not create worker Services or ingress. Create suitable Services for worker labels and expose them through TLS and network controls, including WebSocket/streaming support. Both worker containers listen on 8080; Finch's Compose host port 8081 does not apply inside Kubernetes. Check pod scheduling, model startup, license state, Falcon `/ping`, Finch `/v1/transcription/onprem/status` with `ready: true`, and an authenticated test if test data and access are available.
+
+For HA, key management, reports, monitoring and upgrades, use `murf-onprem-operations`. See [security](https://murf.ai/api/docs/on-premise/security) and [troubleshooting](https://murf.ai/api/docs/on-premise/troubleshooting) for release-specific details.
