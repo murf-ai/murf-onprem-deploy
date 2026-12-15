@@ -2,6 +2,20 @@ apiVersion: v1
 entries:
   murf-onprem:
   - apiVersion: v2
+    appVersion: 2026.12.16
+    created: "2026-12-15T10:40:12.746375395Z"
+    description: Murf Falcon (TTS) and Finch (STT) on-prem with the Local License
+      Server
+    digest: 6e98c611c07ce8154d1a68f2f8f6515dc1903bd4696177c8fe7c22681f94f386
+    home: https://murf.ai/api/docs/on-premise/kubernetes
+    name: murf-onprem
+    sources:
+    - https://github.com/murf-ai/murf-onprem-deploy
+    type: application
+    urls:
+    - https://github.com/murf-ai/murf-onprem-deploy/releases/download/2026.12.16/murf-onprem-2026.12.16.tgz
+    version: 2026.12.16
+  - apiVersion: v2
     appVersion: 2026.12.15
     created: "2026-12-14T13:53:56.066163998Z"
     description: Murf Falcon (TTS) and Finch (STT) on-prem with the Local License
@@ -29,4 +43,4 @@ entries:
     urls:
     - https://github.com/murf-ai/murf-onprem-deploy/releases/download/2026.12.14/murf-onprem-2026.12.14.tgz
     version: 2026.12.14
-generated: "2026-12-14T13:53:56.064489752Z"
+generated: "2026-12-15T10:40:12.744680259Z"
